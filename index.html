@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#1e1038" />
+  <title>Squeak Escape</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 20%, #3a1d6b 0%, #1b0d33 65%, #110821 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #stage {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #frame {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      max-width: calc(100dvh * 9 / 16);
+      max-height: 100dvh;
+      background: #160a2a;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 2px rgba(255, 206, 78, 0.28);
+    }
+    @media (max-aspect-ratio: 10/16) {
+      #frame {
+        max-width: 100vw;
+        width: 100vw;
+        height: 100dvh;
+        box-shadow: none;
+      }
+    }
+    #unity-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #160a2a;
+      touch-action: none;
+    }
+    #loader {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 28px;
+      background: radial-gradient(circle at 50% 35%, #4b2488 0%, #210f42 75%);
+      color: #fff;
+      z-index: 10;
+      transition: opacity 0.35s ease;
+    }
+    #loader.hidden { opacity: 0; pointer-events: none; }
+    .logo {
+      font-size: clamp(32px, 7vw, 48px);
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-align: center;
+      color: #ffd859;
+      text-shadow: 0 5px 0 #8a4308, 0 10px 24px rgba(0, 0, 0, 0.45);
+      line-height: 1.05;
+    }
+    .sub {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      color: #f3e4ff;
+      opacity: 0.88;
+      text-transform: uppercase;
+    }
+    .bar-track {
+      width: min(320px, 78%);
+      height: 22px;
+      background: rgba(15, 6, 32, 0.85);
+      border-radius: 999px;
+      padding: 3px;
+      border: 2px solid #ffbe30;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+    }
+    .bar-fill {
+      width: 4%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #ff9914, #ffe047);
+      transition: width 0.15s ease-out;
+    }
+    #pct {
+      font-size: 15px;
+      font-weight: 800;
+      color: #ffe27a;
+    }
+    .hint {
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255, 240, 200, 0.65);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    @media (max-width: 760px) { .hint { display: none; } }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="frame">
+      <canvas id="unity-canvas" tabindex="-1"></canvas>
+      <div id="loader">
+        <div class="logo">SQUEAK<br/>ESCAPE!</div>
+        <div class="sub">LOADING...</div>
+        <div class="bar-track"><div class="bar-fill" id="bar-fill"></div></div>
+        <div id="pct">0%</div>
+      </div>
+    </div>
+  </div>
+  <div class="hint">Swipe / Mouse Drag / WASD / Arrow Keys &bull; Double-Tap or E = Skateboard</div>
+
+  <script src="Build/WebGL.loader.js"></script>
+  <script>
+    (function () {
+      const canvas = document.getElementById("unity-canvas");
+      const loader = document.getElementById("loader");
+      const barFill = document.getElementById("bar-fill");
+      const pct = document.getElementById("pct");
+
+      // Prevent iOS Safari bounce / pinch-zoom while swiping in-game
+      document.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
+
+      // Unlock WebAudio cleanly on first user gesture (Safari / Chrome autoplay policy)
+      function unlockAudio() {
+        try {
+          if (window.WEBAudio && window.WEBAudio.audioContext && window.WEBAudio.audioContext.state === "suspended") {
+            window.WEBAudio.audioContext.resume();
+          }
+        } catch (e) {}
+      }
+      ["pointerdown", "touchstart", "mousedown", "keydown"].forEach(function (ev) {
+        window.addEventListener(ev, unlockAudio, { passive: true });
+      });
+
+      const config = {
+        dataUrl: "Build/WebGL.data",
+        frameworkUrl: "Build/WebGL.framework.js",
+        codeUrl: "Build/WebGL.wasm",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "SqueakStudio",
+        productName: "Squeak Escape",
+        productVersion: "0.1.0",
+        devicePixelRatio: /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ? 1 : Math.min(window.devicePixelRatio || 1, 1.35),
+      };
+
+      createUnityInstance(canvas, config, function (progress) {
+        const p = Math.round(progress * 100);
+        barFill.style.width = Math.max(4, p) + "%";
+        pct.textContent = p + "%";
+      }).then(function () {
+        barFill.style.width = "100%";
+        pct.textContent = "100%";
+        loader.classList.add("hidden");
+        setTimeout(function () { loader.remove(); }, 450);
+      }).catch(function (err) {
+        pct.textContent = "Error: " + err;
+      });
+    })();
+  </script>
+</body>
+</html>
